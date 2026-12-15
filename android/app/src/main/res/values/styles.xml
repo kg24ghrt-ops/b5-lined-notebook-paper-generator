@@ -8,57 +8,10 @@
         <item name="android:navigationBarColor">@color/color_background</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="buttonStyle">@style/Widget.NotebookPaper.Button</item>
     </style>
 
     <style name="Theme.NotebookPaper.Settings" parent="Theme.NotebookPaper">
         <item name="android:windowBackground">@color/color_background</item>
-    </style>
-
-    <!-- Base Widget style. AppCompat's Widget.AppCompat.* styles use
-         parent="Widget" (bare); AAPT2 resolves bare parents to the app
-         package, so we must provide style/Widget or resource linking fails. -->
-    <style name="Widget" />
-
-    <!-- Self-contained button styles. Do NOT extend Widget.AppCompat.*:
-         AppCompat's Widget styles use parent="Widget" (bare), which AAPT2
-         resolves to the app package and fails at :app:processDebugResources. -->
-    <style name="Widget.NotebookPaper.Button">
-        <item name="android:background">@drawable/button_ripple</item>
-        <item name="android:textColor">@color/color_on_primary</item>
-        <item name="android:textSize">@dimen/text_button</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:minHeight">@dimen/touch_target_min</item>
-        <item name="android:minWidth">@dimen/touch_target_min</item>
-        <item name="android:paddingStart">@dimen/spacing_md</item>
-        <item name="android:paddingEnd">@dimen/spacing_md</item>
-    </style>
-
-    <style name="Widget.NotebookPaper.Button.Outlined">
-        <item name="android:background">@drawable/button_outline</item>
-        <item name="android:textColor">@color/color_primary</item>
-        <item name="android:textSize">@dimen/text_button</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:minHeight">@dimen/touch_target_min</item>
-        <item name="android:minWidth">@dimen/touch_target_min</item>
-        <item name="android:paddingStart">@dimen/spacing_md</item>
-        <item name="android:paddingEnd">@dimen/spacing_md</item>
-    </style>
-
-    <style name="Widget.NotebookPaper.Button.Destructive">
-        <item name="android:background">@drawable/button_ripple_destructive</item>
-        <item name="android:textColor">@color/color_on_destructive</item>
-        <item name="android:textSize">@dimen/text_button</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:minHeight">@dimen/touch_target_min</item>
-        <item name="android:minWidth">@dimen/touch_target_min</item>
-        <item name="android:paddingStart">@dimen/spacing_md</item>
-        <item name="android:paddingEnd">@dimen/spacing_md</item>
-    </style>
-
-    <style name="Widget.NotebookPaper.EditorCard">
-        <item name="android:background">@drawable/editor_card_background</item>
-        <item name="android:elevation">@dimen/editor_card_elevation</item>
     </style>
 
     <style name="TextAppearance.NotebookPaper.Title" parent="TextAppearance.AppCompat.Title">
@@ -74,11 +27,6 @@
 
     <style name="TextAppearance.NotebookPaper.Muted" parent="TextAppearance.AppCompat.Body1">
         <item name="android:textSize">@dimen/text_small</item>
-        <item name="android:textColor">@color/color_muted_foreground</item>
-    </style>
-
-    <style name="TextAppearance.NotebookPaper.EditorHint" parent="TextAppearance.AppCompat.Body1">
-        <item name="android:textSize">@dimen/text_body</item>
         <item name="android:textColor">@color/color_muted_foreground</item>
     </style>
 </resources>
