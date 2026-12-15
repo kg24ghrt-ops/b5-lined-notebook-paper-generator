@@ -341,15 +341,18 @@ public class MainActivity extends AppCompatActivity {
         final float sy = h / (float) NotebookPaperGenerator.B5_HEIGHT_MM;
         mExecutor.execute(() -> {
             Bitmap textBitmap = generateWorkingPaper(lines);
-            Bitmap cursorRender = null;
+            final Bitmap cursorRender;
             if (cursorLineIndex >= 0) {
-                cursorRender = textBitmap.copy(Bitmap.Config.ARGB_8888, true);
-                Canvas canvas = new Canvas(cursorRender);
+                Bitmap copy = textBitmap.copy(Bitmap.Config.ARGB_8888, true);
+                Canvas canvas = new Canvas(copy);
                 Paint tp = new Paint();
                 tp.setAntiAlias(true);
                 tp.setSubpixelText(true);
                 NotebookPaperGenerator.drawTextCursor(canvas, tp, this, w, h,
                         topMarginPx, lineSpacingPx, sx, sy, lines, cursorLineIndex, cursorOffset);
+                cursorRender = copy;
+            } else {
+                cursorRender = null;
             }
             mMain.post(() -> applyRender(textBitmap, cursorRender));
         });
