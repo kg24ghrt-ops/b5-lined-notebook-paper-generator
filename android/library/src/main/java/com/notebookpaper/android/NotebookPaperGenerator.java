@@ -173,7 +173,7 @@ public final class NotebookPaperGenerator {
      * @return per-line layout results, sorted by line index
      */
     static List<LineLayout> computeLayouts(Paint textPaint, List<TypedLine> typedLines,
-            int topMarginPx, int lineSpacingPx, float widthPx,
+            int topMarginPx, int lineSpacingPx, int widthPx,
             int cursorLineIndex, int cursorOffsetClusters) {
         List<LineLayout> layouts = new ArrayList<>();
         if (typedLines == null || typedLines.isEmpty()) return layouts;
@@ -365,7 +365,7 @@ public final class NotebookPaperGenerator {
 
         if (typedLines != null && !typedLines.isEmpty()) {
             drawTypedLines(canvas, paint, context, widthPx, heightPx, topMarginPx, lineSpacingPx, sx, sy, typedLines,
-                    -1, -1, false);
+                    -1, -1);
         }
 
         return bitmap;
