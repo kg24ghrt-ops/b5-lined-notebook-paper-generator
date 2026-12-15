@@ -1,26 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:fitsSystemWindows="true"
     android:background="@color/color_background">
 
-    <LinearLayout
+    <androidx.appcompat.widget.Toolbar
+        android:id="@+id/toolbar"
         android:layout_width="match_parent"
-        android:layout_height="@dimen/header_height"
-        android:orientation="horizontal"
-        android:gravity="start|center_vertical"
-        android:paddingStart="@dimen/spacing_md"
-        android:paddingEnd="@dimen/spacing_md">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/app_name"
-            android:textAppearance="@style/TextAppearance.NotebookPaper.Title" />
-
-    </LinearLayout>
+        android:layout_height="@dimen/toolbar_height"
+        android:background="?attr/colorPrimary"
+        android:theme="@style/Theme.NotebookPaper"
+        app:title="@string/app_name"
+        app:titleTextColor="@color/color_on_primary" />
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -34,22 +28,6 @@
             android:scaleType="matrix"
             android:contentDescription="@string/paper_content_description" />
 
-        <EditText
-            android:id="@+id/lineEdit"
-            android:layout_width="1dp"
-            android:layout_height="1dp"
-            android:visibility="visible"
-            android:alpha="0"
-            android:focusableInTouchMode="true"
-            android:focusable="true"
-            android:maxLines="4"
-            android:textColor="@color/color_on_surface"
-            android:textColorHint="@color/color_muted_foreground"
-            android:hint="@string/edit_hint"
-            android:contentDescription="@string/edit_line_label"
-            android:inputType="textMultiLine"
-            android:imeOptions="flagNoExtractUi" />
-
         <ProgressBar
             android:id="@+id/progress"
             android:layout_width="wrap_content"
@@ -57,38 +35,73 @@
             android:layout_gravity="center"
             android:visibility="gone" />
 
+        <!-- Floating editor card. Shown only when a ruled line is being edited.
+             Positioned above the bottom bar so the keyboard (adjustResize) keeps it visible. -->
+        <LinearLayout
+            android:id="@+id/editorCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginStart="@dimen/spacing_lg"
+            android:layout_marginEnd="@dimen/spacing_lg"
+            android:layout_marginBottom="@dimen/spacing_md"
+            android:orientation="vertical"
+            android:visibility="gone"
+            style="@style/Widget.NotebookPaper.EditorCard">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="@dimen/editor_padding"
+                android:paddingTop="@dimen/editor_padding"
+                android:paddingEnd="@dimen/editor_padding"
+                android:text="@string/editor_title"
+                android:textAppearance="@style/TextAppearance.NotebookPaper.Muted" />
+
+            <EditText
+                android:id="@+id/lineEdit"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/editor_card_height"
+                android:padding="@dimen/editor_padding"
+                android:gravity="top|start"
+                android:textColor="@color/color_on_surface"
+                android:textColorHint="@color/color_muted_foreground"
+                android:hint="@string/edit_hint"
+                android:textCursorDrawable="@null"
+                android:contentDescription="@string/edit_line_label"
+                android:inputType="textMultiLine"
+                android:imeOptions="actionDone|flagNoExtractUi"
+                android:maxLines="6"
+                android:scrollbars="vertical" />
+
+        </LinearLayout>
+
     </FrameLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="@dimen/bottom_bar_height"
         android:orientation="horizontal"
-        android:gravity="center"
+        android:background="@color/color_surface"
         android:paddingStart="@dimen/spacing_md"
-        android:paddingEnd="@dimen/spacing_md"
-        android:paddingBottom="@dimen/spacing_sm">
+        android:paddingEnd="@dimen/spacing_md">
 
         <Button
             android:id="@+id/saveButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
             android:layout_marginEnd="@dimen/spacing_sm"
             android:text="@string/action_save" />
 
         <Button
             android:id="@+id/shareButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="@dimen/spacing_sm"
+            style="@style/Widget.NotebookPaper.Button.Outlined"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
             android:text="@string/action_share" />
-
-        <Button
-            android:id="@+id/overflowButton"
-            style="?attr/buttonBarButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="…"
-            android:contentDescription="@string/overflow_content_description" />
 
     </LinearLayout>
 

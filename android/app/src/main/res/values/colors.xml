@@ -1,20 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="color_primary">#0D9488</color>
-    <color name="color_on_primary">#000000</color>
-    <color name="color_primary_container">#14B8A6</color>
-    <color name="color_on_primary_container">#0F172A</color>
-    <color name="color_secondary">#14B8A6</color>
-    <color name="color_on_secondary">#0F172A</color>
-    <color name="color_accent">#EA580C</color>
-    <color name="color_on_accent">#000000</color>
-    <color name="color_background">#F0FDFA</color>
-    <color name="color_on_background">#134E4A</color>
+    <!-- Brand -->
+    <color name="color_primary">#0F766E</color>
+    <color name="color_on_primary">#FFFFFF</color>
+    <color name="color_primary_container">#99F6E4</color>
+    <color name="color_on_primary_container">#115E59</color>
+    <color name="color_secondary">#0F766E</color>
+    <color name="color_on_secondary">#FFFFFF</color>
+    <color name="color_accent">#C2410C</color>
+    <color name="color_on_accent">#FFFFFF</color>
+
+    <!-- Surface -->
+    <color name="color_background">#FAF9F2</color>
+    <color name="color_on_background">#374151</color>
     <color name="color_surface">#FFFFFF</color>
-    <color name="color_on_surface">#134E4A</color>
-    <color name="color_muted">#E8F1F4</color>
-    <color name="color_muted_foreground">#475569</color>
-    <color name="color_border">#99F6E4</color>
+    <color name="color_on_surface">#374151</color>
+    <color name="color_paper">#F7F5EE</color>
+    <color name="color_ink">#374151</color>
+
+    <!-- Muted / borders -->
+    <color name="color_muted">#F1EFE3</color>
+    <color name="color_muted_foreground">#6B7280</color>
+    <color name="color_border">#E7E5D8</color>
+
+    <!-- Destructive -->
     <color name="color_destructive">#DC2626</color>
     <color name="color_on_destructive">#FFFFFF</color>
 </resources>

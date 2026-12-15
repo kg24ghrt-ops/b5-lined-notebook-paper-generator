@@ -14,19 +14,17 @@ import android.os.Looper;
 import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.text.TextWatcher;
-import android.text.Editable;
-import android.util.SparseArray;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.Toolbar;
 import androidx.core.content.FileProvider;
 import com.notebookpaper.android.NotebookPaperGenerator;
 
@@ -45,94 +43,81 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends AppCompatActivity {
 
-    // Interactive editing uses a lower resolution than save/share so each
-    // keystroke is cheap; the high-res render happens only on Save.
     private static final float WORKING_DPI = 150f;
     private static final float SAVE_DPI = 300f;
     private static final float MM_PER_INCH = 25.4f;
     private static final String NOTES_FILE = "notes.txt";
 
+    private static final int EDIT_DEBOUNCE_MS = 200;
+    private static final int CURSOR_BLINK_MS = 520;
+
+    private Toolbar mToolbar;
     private ZoomableImageView mPaperImage;
     private EditText mLineEdit;
+    private View mEditorCard;
     private ProgressBar mProgressBar;
+    private Button mSaveButton;
+    private Button mShareButton;
+
     private final SparseArray<String> mLineTexts = new SparseArray<>();
     private final SparseArray<NotebookPaperGenerator.HorizontalPosition> mLinePositions =
             new SparseArray<>();
     private final SparseArray<Float> mLineTapXmm = new SparseArray<>();
     private int mEditingLineIndex = -1;
 
-    private static final int EDIT_DEBOUNCE_MS = 200;
-    private final Handler mEditHandler = new Handler(Looper.getMainLooper());
-    private Runnable mDebounceRender;
-
-    private static final int CURSOR_BLINK_MS = 520;
-    private final Handler mCursorHandler = new Handler(Looper.getMainLooper());
-    private final Runnable mCursorBlink = new Runnable() {
-        @Override
-        public void run() {
-            if (mEditingLineIndex < 0) return;
-            mCursorVisible = !mCursorVisible;
-            final Bitmap base = mCachedTextRender;
-            if (base == null || base.isRecycled()) {
-                mCursorHandler.postDelayed(this, CURSOR_BLINK_MS);
-                return;
-            }
-            final int cursorOffset = Math.max(0, Math.min(mLineEdit.getSelectionStart(),
-                    mLineEdit.getText().length()));
-            final List<NotebookPaperGenerator.TypedLine> lines = typedLinesCopy();
-            final int w = widthPxForDpi(WORKING_DPI);
-            final int h = heightPxForDpi(WORKING_DPI);
-            final int topMarginPx = Math.round(NotebookPaperGenerator.TOP_MARGIN_MM * (h / NotebookPaperGenerator.B5_HEIGHT_MM));
-            final int lineSpacingPx = Math.round(NotebookPaperGenerator.LINE_SPACING_MM * (h / NotebookPaperGenerator.B5_HEIGHT_MM));
-            final float sx = w / (float) NotebookPaperGenerator.B5_WIDTH_MM;
-            final float sy = h / (float) NotebookPaperGenerator.B5_HEIGHT_MM;
-            mExecutor.execute(() -> {
-                Bitmap out = base.copy(Bitmap.Config.ARGB_8888, true);
-                Canvas canvas = new Canvas(out);
-                Paint tp = new Paint();
-                tp.setAntiAlias(true);
-                tp.setSubpixelText(true);
-                NotebookPaperGenerator.drawTextCursor(canvas, tp, MainActivity.this, w, h,
-                        topMarginPx, lineSpacingPx, sx, sy, lines, mEditingLineIndex, cursorOffset);
-                final Bitmap result = out;
-                mMain.post(() -> mPaperImage.setPaperImage(result)); // recycles the old bitmap
-            });
-            mCursorHandler.postDelayed(this, CURSOR_BLINK_MS);
-        }
-    };
-    private boolean mCursorVisible;
-
     // Cached blank paper (base + texture + lines + holes), regenerated only
     // when the working size changes. Text is drawn onto a copy of this.
     private Bitmap mBlankPaper;
     private int mBlankWidth;
     private int mBlankHeight;
+
+    // mCachedTextRender: paper with text, no cursor.
+    // mCursorRender:   paper with text AND cursor (built once per text/selection
+    // change). The blink handler simply swaps between the two -- no per-blink
+    // bitmap copy, no Canvas work, no GC.
     private Bitmap mCachedTextRender;
+    private Bitmap mCursorRender;
 
     private final ExecutorService mExecutor = Executors.newSingleThreadExecutor();
     private final Handler mMain = new Handler(Looper.getMainLooper());
+    private final Handler mEditHandler = new Handler(Looper.getMainLooper());
+    private final Handler mCursorHandler = new Handler(Looper.getMainLooper());
+    private Runnable mDebounceRender;
+
+    private boolean mCursorVisible;
+    private final Runnable mCursorBlink = new Runnable() {
+        @Override
+        public void run() {
+            if (mEditingLineIndex < 0) return;
+            mCursorVisible = !mCursorVisible;
+            mMain.post(() -> applyPaperImage());
+            mCursorHandler.postDelayed(this, CURSOR_BLINK_MS);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
+        mToolbar = findViewById(R.id.toolbar);
+        setSupportActionBar(mToolbar);
+        if (getSupportActionBar() != null) {
+            getSupportActionBar().setDisplayHomeAsUpEnabled(false);
+        }
+
         mPaperImage = findViewById(R.id.paperImage);
         mLineEdit = findViewById(R.id.lineEdit);
+        mEditorCard = findViewById(R.id.editorCard);
         mProgressBar = findViewById(R.id.progress);
+        mSaveButton = findViewById(R.id.saveButton);
+        mShareButton = findViewById(R.id.shareButton);
 
-        // Restore any previously saved notes.
         loadNotes();
 
-        // Generate the paper on a background thread at a fixed working
-        // resolution (not tied to the view size), so editing stays fluid.
         mPaperImage.post(this::generatePaper);
 
-        // Tap a ruled line to edit text directly on that line, anywhere on
-        // the page (inside or outside the red margin line).
         mPaperImage.setOnLineTapListener((bitmapX, bitmapY) -> onPaperTapped(bitmapX, bitmapY));
-
-        // Double-tap toggles between fit-to-screen and full zoom.
         mPaperImage.setOnDoubleTapListener(this::toggleZoom);
 
         mLineEdit.setOnEditorActionListener(new TextView.OnEditorActionListener() {
@@ -180,14 +165,45 @@ public class MainActivity extends AppCompatActivity {
             renderPaper();
         };
 
-                Button saveButton = findViewById(R.id.saveButton);
-        saveButton.setOnClickListener(v -> saveToGallery());
+        mSaveButton.setOnClickListener(v -> saveToGallery());
+        mShareButton.setOnClickListener(v -> sharePaper());
+    }
 
-        Button shareButton = findViewById(R.id.shareButton);
-        shareButton.setOnClickListener(v -> sharePaper());
+    @Override
+    public boolean onCreateOptionsMenu(android.view.Menu menu) {
+        getMenuInflater().inflate(R.menu.toolbar_menu, menu);
+        return true;
+    }
 
-        Button overflowButton = findViewById(R.id.overflowButton);
-        overflowButton.setOnClickListener(v -> showOverflowMenu(v));
+    @Override
+    public boolean onOptionsItemSelected(MenuItem item) {
+        int id = item.getItemId();
+        if (id == R.id.action_clear_line) {
+            clearLine();
+            return true;
+        }
+        if (id == R.id.action_clear_all) {
+            clearAll();
+            return true;
+        }
+        if (id == R.id.action_regenerate) {
+            generatePaper();
+            Toast.makeText(this, getString(R.string.msg_regenerated), Toast.LENGTH_SHORT).show();
+            return true;
+        }
+        if (id == R.id.action_reset_zoom) {
+            mPaperImage.zoomToCenter();
+            return true;
+        }
+        if (id == R.id.action_terms) {
+            startActivity(new Intent(this, TermsOfUseActivity.class));
+            return true;
+        }
+        if (id == R.id.action_settings) {
+            startActivity(new Intent(this, SettingsActivity.class));
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
     }
 
     private void onPaperTapped(float bitmapX, float bitmapY) {
@@ -195,8 +211,6 @@ public class MainActivity extends AppCompatActivity {
             commitEdit();
         }
         int height = Math.max(1, mPaperImage.getHeight());
-        // The tap lands in bitmap space (working resolution), so compute the
-        // ruled-line geometry from the paper bitmap, not the view size.
         Bitmap paper = mPaperImage.getPaperBitmap();
         int bmHeight = paper != null ? paper.getHeight() : height;
         int topMargin = NotebookPaperGenerator.topMarginPx(bmHeight);
@@ -231,9 +245,10 @@ public class MainActivity extends AppCompatActivity {
 
         mLineEdit.setText(TextUtils.isEmpty(mLineTexts.get(lineIndex)) ? "" : mLineTexts.get(lineIndex));
         mLineEdit.setSelection(mLineEdit.getText().length());
+        mEditorCard.setVisibility(View.VISIBLE);
         mLineEdit.requestFocus();
-        startCursorBlink();
         renderPaper();
+        startCursorBlink();
 
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         mLineEdit.post(() -> imm.showSoftInput(mLineEdit, InputMethodManager.SHOW_IMPLICIT));
@@ -250,13 +265,20 @@ public class MainActivity extends AppCompatActivity {
         mCursorVisible = false;
     }
 
+    /**
+     * Commits the current in-progress edit: persists text, hides the editor
+     * card and keyboard, stops the cursor, and re-renders the paper without a
+     * cursor. Safe to call when not editing (no-op).
+     */
     private void commitEdit() {
         if (mEditingLineIndex < 0) return;
         stopCursorBlink();
         mEditingLineIndex = -1;
         mLineEdit.setText("");
+        mEditorCard.setVisibility(View.GONE);
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         imm.hideSoftInputFromWindow(mLineEdit.getWindowToken(), 0);
+        scheduleDebouncedRender();
     }
 
     private void clearLine() {
@@ -277,6 +299,7 @@ public class MainActivity extends AppCompatActivity {
         mEditingLineIndex = -1;
         mLineEdit.setText("");
         stopCursorBlink();
+        mEditorCard.setVisibility(View.GONE);
         scheduleDebouncedRender();
     }
 
@@ -284,9 +307,14 @@ public class MainActivity extends AppCompatActivity {
         showLoading(true);
         List<NotebookPaperGenerator.TypedLine> lines = typedLinesCopy();
         mExecutor.execute(() -> {
-            Bitmap result = generateWorkingPaper(lines, -1, -1, false);
+            Bitmap result = generateWorkingPaper(lines);
             mMain.post(() -> {
-                mPaperImage.setPaperImage(result); // recycles the old bitmap
+                Bitmap old = mPaperImage.getPaperBitmap();
+                mPaperImage.setPaperImage(result); // recycles nothing; caller owns lifecycle
+                if (old != null && !old.isRecycled() && old != result
+                        && old != mCachedTextRender && old != mCursorRender && old != mBlankPaper) {
+                    old.recycle();
+                }
                 showLoading(false);
             });
         });
@@ -296,16 +324,13 @@ public class MainActivity extends AppCompatActivity {
         List<NotebookPaperGenerator.TypedLine> lines = typedLinesCopy();
         final int cursorLineIndex;
         final int cursorOffset;
-        final boolean cursorVisible;
         if (mEditingLineIndex >= 0) {
             cursorLineIndex = mEditingLineIndex;
             cursorOffset = Math.max(0, Math.min(mLineEdit.getSelectionStart(),
                     mLineEdit.getText().length()));
-            cursorVisible = mCursorVisible;
         } else {
             cursorLineIndex = -1;
             cursorOffset = -1;
-            cursorVisible = false;
         }
         final int w = widthPxForDpi(WORKING_DPI);
         final int h = heightPxForDpi(WORKING_DPI);
@@ -314,27 +339,47 @@ public class MainActivity extends AppCompatActivity {
         final float sx = w / (float) NotebookPaperGenerator.B5_WIDTH_MM;
         final float sy = h / (float) NotebookPaperGenerator.B5_HEIGHT_MM;
         mExecutor.execute(() -> {
-            Bitmap textBitmap = generateWorkingPaper(lines, -1, -1, false);
-            final Bitmap toShow;
-            if (cursorVisible && cursorLineIndex >= 0) {
-                toShow = textBitmap.copy(Bitmap.Config.ARGB_8888, true);
-                Canvas canvas = new Canvas(toShow);
+            Bitmap textBitmap = generateWorkingPaper(lines);
+            Bitmap cursorRender = null;
+            if (cursorLineIndex >= 0) {
+                cursorRender = textBitmap.copy(Bitmap.Config.ARGB_8888, true);
+                Canvas canvas = new Canvas(cursorRender);
                 Paint tp = new Paint();
                 tp.setAntiAlias(true);
                 tp.setSubpixelText(true);
                 NotebookPaperGenerator.drawTextCursor(canvas, tp, this, w, h,
                         topMarginPx, lineSpacingPx, sx, sy, lines, cursorLineIndex, cursorOffset);
-            } else {
-                toShow = textBitmap;
             }
-            mMain.post(() -> {
-                if (mCachedTextRender != null && !mCachedTextRender.isRecycled()) {
-                    mCachedTextRender.recycle();
-                }
-                mCachedTextRender = textBitmap;
-                mPaperImage.setPaperImage(toShow); // recycles the old bitmap
-            });
+            mMain.post(() -> applyRender(textBitmap, cursorRender));
         });
+    }
+
+    private void applyRender(Bitmap textBitmap, Bitmap cursorRender) {
+        Bitmap oldText = mCachedTextRender;
+        mCachedTextRender = textBitmap;
+        Bitmap oldCursor = mCursorRender;
+        mCursorRender = cursorRender;
+        // Recycle the previous caches. Never recycle a bitmap that is still
+        // referenced by the other cache or by the blank-paper cache.
+        recycleIfNotInUse(oldText);
+        recycleIfNotInUse(oldCursor);
+        applyPaperImage();
+    }
+
+    private void recycleIfNotInUse(Bitmap b) {
+        if (b == null || b.isRecycled()) return;
+        if (b == mCachedTextRender || b == mCursorRender || b == mBlankPaper) return;
+        b.recycle();
+    }
+
+    private void applyPaperImage() {
+        Bitmap toShow;
+        if (mCursorVisible && mCursorRender != null && mEditingLineIndex >= 0) {
+            toShow = mCursorRender;
+        } else {
+            toShow = mCachedTextRender;
+        }
+        mPaperImage.setPaperImage(toShow);
     }
 
     private void scheduleDebouncedRender() {
@@ -342,13 +387,7 @@ public class MainActivity extends AppCompatActivity {
         mEditHandler.postDelayed(mDebounceRender, EDIT_DEBOUNCE_MS);
     }
 
-    /**
-     * Draws the current text onto a copy of the cached blank paper at the
-     * working resolution. The blank paper itself is regenerated only when the
-     * working size changes.
-     */
-    private Bitmap generateWorkingPaper(List<NotebookPaperGenerator.TypedLine> lines,
-                                        int cursorLineIndex, int cursorOffset, boolean cursorVisible) {
+    private Bitmap generateWorkingPaper(List<NotebookPaperGenerator.TypedLine> lines) {
         int w = widthPxForDpi(WORKING_DPI);
         int h = heightPxForDpi(WORKING_DPI);
         if (mBlankPaper == null || mBlankWidth != w || mBlankHeight != h) {
@@ -361,7 +400,6 @@ public class MainActivity extends AppCompatActivity {
             mBlankHeight = h;
         }
 
-        // Text is drawn on a mutable copy so the cached blank paper stays pristine.
         Bitmap working = mBlankPaper.copy(Bitmap.Config.ARGB_8888, true);
         Canvas canvas = new Canvas(working);
         Paint paint = new Paint();
@@ -381,14 +419,10 @@ public class MainActivity extends AppCompatActivity {
 
         NotebookPaperGenerator.drawTextOnPaper(canvas, paint, this, w, h,
                 topMarginPx, lineSpacingPx, sx, sy, lines,
-                cursorLineIndex, cursorOffset, cursorVisible);
+                -1, -1, false);
         return working;
     }
 
-    /**
-     * Returns a snapshot of the current typed lines, copied on the main thread
-     * so background rendering never reads the live SparseArray concurrently.
-     */
     private List<NotebookPaperGenerator.TypedLine> typedLinesCopy() {
         List<NotebookPaperGenerator.TypedLine> lines = new ArrayList<>(mLineTexts.size());
         for (int i = 0; i < mLineTexts.size(); i++) {
@@ -414,11 +448,6 @@ public class MainActivity extends AppCompatActivity {
         mProgressBar.setVisibility(loading ? View.VISIBLE : View.GONE);
     }
 
-    /**
-     * Persists typed lines to internal storage so they survive process death.
-     * Format: one line per entry, "index\\ttext" with newlines escaped as
-     * U+0001 (unit separator, very unlikely in user text).
-     */
     private void loadNotes() {
         File file = new File(getFilesDir(), NOTES_FILE);
         if (!file.exists()) return;
@@ -452,7 +481,6 @@ public class MainActivity extends AppCompatActivity {
                 mLinePositions.put(index, position);
             }
         } catch (IOException | NumberFormatException ignored) {
-            // Corrupt or missing notes file: start fresh.
         }
     }
 
@@ -470,16 +498,9 @@ public class MainActivity extends AppCompatActivity {
                         + position.ordinal());
             }
         } catch (IOException ignored) {
-            // Best-effort persistence; notes are non-critical.
         }
     }
 
-    /**
-     * Saves the generated paper to the MediaStore so it appears in the gallery.
-     * Writes through scoped storage using ContentValues. On API 26-28 this may
-     * require WRITE_EXTERNAL_STORAGE; SecurityException is caught and reported
-     * as a save failure rather than crashing the background thread.
-     */
     private void saveToGallery() {
         showLoading(true);
         mExecutor.execute(() -> {
@@ -516,11 +537,6 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    /**
-     * Shares the current paper (high resolution) via a share sheet. The PNG is
-     * written to the app cache and exposed through FileProvider so other apps
-     * can receive it.
-     */
     private void sharePaper() {
         showLoading(true);
         mExecutor.execute(() -> {
@@ -554,54 +570,17 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    /**
-     * Shows an overflow popup with secondary actions.
-     */
-    private void showOverflowMenu(View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        menu.inflate(R.menu.overflow_menu);
-        menu.setOnMenuItemClickListener(item -> {
-            int id = item.getItemId();
-            if (id == R.id.action_clear_line) {
-                clearLine();
-                return true;
-            }
-            if (id == R.id.action_clear_all) {
-                clearAll();
-                return true;
-            }
-            if (id == R.id.action_regenerate) {
-                generatePaper();
-                Toast.makeText(this, getString(R.string.msg_regenerated), Toast.LENGTH_SHORT).show();
-                return true;
-            }
-            if (id == R.id.action_reset_zoom) {
-                mPaperImage.zoomToCenter();
-                return true;
-            }
-            if (id == R.id.action_terms) {
-                startActivity(new Intent(this, TermsOfUseActivity.class));
-                return true;
-            }
-            return false;
-        });
-        menu.show();
-    }
-
     @Override
     protected void onPause() {
         super.onPause();
-        mEditHandler.removeCallbacks(mDebounceRender);
+        commitEdit();
         saveNotes();
-        stopCursorBlink();
+        mEditHandler.removeCallbacks(mDebounceRender);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (mEditingLineIndex >= 0) {
-            startCursorBlink();
-        }
     }
 
     @Override
@@ -610,11 +589,15 @@ public class MainActivity extends AppCompatActivity {
         mCursorHandler.removeCallbacksAndMessages(null);
         mExecutor.shutdownNow();
         Bitmap current = mPaperImage.getPaperBitmap();
-        if (mCachedTextRender != null && !mCachedTextRender.isRecycled()
-                && mCachedTextRender != current) {
-            mCachedTextRender.recycle();
+        for (Bitmap b : new Bitmap[]{mCursorRender, mCachedTextRender, mBlankPaper}) {
+            if (b != null && !b.isRecycled() && b != current) {
+                b.recycle();
+            }
         }
-        if (current != null && !current.isRecycled() && current != mBlankPaper) {
+        mCursorRender = null;
+        mCachedTextRender = null;
+        mBlankPaper = null;
+        if (current != null && !current.isRecycled()) {
             current.recycle();
         }
         super.onDestroy();

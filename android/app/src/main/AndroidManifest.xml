@@ -17,9 +17,14 @@
             android:exported="false"
             android:theme="@style/Theme.NotebookPaper" />
         <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.NotebookPaper.Settings" />
+        <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:theme="@style/Theme.NotebookPaper">
+            android:theme="@style/Theme.NotebookPaper"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

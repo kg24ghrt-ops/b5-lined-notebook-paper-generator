@@ -10,4 +10,8 @@
         <item name="android:windowLightNavigationBar">false</item>
         <item name="buttonStyle">@style/Widget.NotebookPaper.Button</item>
     </style>
+
+    <style name="Theme.NotebookPaper.Settings" parent="Theme.NotebookPaper">
+        <item name="android:windowBackground">@color/color_background</item>
+    </style>
 </resources>
