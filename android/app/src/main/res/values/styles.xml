@@ -8,13 +8,13 @@
         <item name="android:navigationBarColor">@color/color_background</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
+        <item name="buttonStyle">@style/Widget.NotebookPaper.Button</item>
     </style>
 
     <style name="Theme.NotebookPaper.Settings" parent="Theme.NotebookPaper">
         <item name="android:windowBackground">@color/color_background</item>
     </style>
 
-    <style name="Widget.NotebookPaper" />
     <style name="Widget.NotebookPaper.Button" parent="Widget.AppCompat.Button.Borderless">
         <item name="android:background">@drawable/button_ripple</item>
         <item name="android:textColor">@color/color_on_primary</item>
