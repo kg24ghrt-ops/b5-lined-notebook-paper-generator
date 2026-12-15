@@ -43,7 +43,8 @@ public final class MyanmarSupport {
     // on every wrap/cursor/span computation, so memoizing it is a large,
     // output-identical win.
     private static final int MAX_CLUSTER_CACHE = 512;
-    private static final LinkedHashMap<String, List<String>> sClusterCache = new LinkedHashMap<>(16, 0.75f, true) {
+    private static final LinkedHashMap<String, List<String>> sClusterCache =
+            new LinkedHashMap<String, List<String>>(16, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, List<String>> eldest) {
             return size() > MAX_CLUSTER_CACHE;

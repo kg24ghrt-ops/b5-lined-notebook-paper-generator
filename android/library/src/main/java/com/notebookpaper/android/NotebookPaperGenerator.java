@@ -38,7 +38,8 @@ public final class NotebookPaperGenerator {
     // renderedSpans, drawTextCursor and cursorPosition for the same text, so
     // memoizing it is an output-identical win (every re-wrap becomes a cache hit).
     private static final int MAX_WRAP_CACHE = 512;
-    private static final LinkedHashMap<String, List<String>> sWrapCache = new LinkedHashMap<>(16, 0.75f, true) {
+    private static final LinkedHashMap<String, List<String>> sWrapCache =
+            new LinkedHashMap<String, List<String>>(16, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, List<String>> eldest) {
             return size() > MAX_WRAP_CACHE;
