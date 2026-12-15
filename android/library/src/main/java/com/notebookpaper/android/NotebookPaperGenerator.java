@@ -11,7 +11,9 @@ import android.util.SparseArray;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 /**
@@ -30,6 +32,18 @@ public final class NotebookPaperGenerator {
     // Cached texture tile. The tile is deterministic (fixed seed), so one
     // shared instance is safe to reuse across canvases; it is never recycled.
     private static Bitmap sTextureTile;
+
+    // Bounded cache for line-wrapping results. Wrapping is a pure function of
+    // (text, maxWidth, textSize) and is recomputed redundantly by drawTypedLines,
+    // renderedSpans, drawTextCursor and cursorPosition for the same text, so
+    // memoizing it is an output-identical win (every re-wrap becomes a cache hit).
+    private static final int MAX_WRAP_CACHE = 512;
+    private static final LinkedHashMap<String, List<String>> sWrapCache = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, List<String>> eldest) {
+            return size() > MAX_WRAP_CACHE;
+        }
+    };
 
     // Notebook measurements in mm (relative to the B5 page)
     public static final float TOP_MARGIN_MM = 25.0f;
@@ -583,6 +597,24 @@ public final class NotebookPaperGenerator {
     }
 
     private static List<String> wrapLines(Paint paint, String text, float maxWidth) {
+        String key = wrapKey(text, maxWidth, paint.getTextSize());
+        synchronized (sWrapCache) {
+            List<String> cached = sWrapCache.get(key);
+            if (cached != null) return cached;
+        }
+        List<String> result = computeWrapLines(paint, text, maxWidth);
+        synchronized (sWrapCache) {
+            sWrapCache.put(key, result);
+        }
+        return result;
+    }
+
+    private static String wrapKey(String text, float maxWidth, float textSize) {
+        return text + "\u001F" + Float.floatToRawIntBits(maxWidth) + "\u001F"
+                + Double.doubleToRawLongBits(textSize);
+    }
+
+    private static List<String> computeWrapLines(Paint paint, String text, float maxWidth) {
         List<String> lines = new ArrayList<>();
         // Split on explicit newlines first so multi-line input is preserved,
         // then wrap each segment at grapheme-cluster boundaries.

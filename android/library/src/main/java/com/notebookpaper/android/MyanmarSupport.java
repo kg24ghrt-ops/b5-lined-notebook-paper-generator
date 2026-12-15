@@ -6,8 +6,11 @@ import android.graphics.Typeface;
 import android.icu.text.BreakIterator;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Myanmar text support: font resolution and grapheme clustering.
@@ -33,6 +36,19 @@ public final class MyanmarSupport {
     };
 
     private static Typeface sTypeface;
+
+    // Bounded cache for grapheme-cluster segmentation. Clustering is a pure
+    // function of the input string and is relatively expensive (ICU
+    // BreakIterator + per-codepoint work), and the same text is re-clustered
+    // on every wrap/cursor/span computation, so memoizing it is a large,
+    // output-identical win.
+    private static final int MAX_CLUSTER_CACHE = 512;
+    private static final LinkedHashMap<String, List<String>> sClusterCache = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, List<String>> eldest) {
+            return size() > MAX_CLUSTER_CACHE;
+        }
+    };
 
     private MyanmarSupport() {
     }
@@ -79,6 +95,19 @@ public final class MyanmarSupport {
      * merged into the previous cluster, and so is the consonant following a virama.
      */
     public static List<String> graphemeClusters(String text) {
+        if (text == null) return Collections.emptyList();
+        synchronized (sClusterCache) {
+            List<String> cached = sClusterCache.get(text);
+            if (cached != null) return cached;
+        }
+        List<String> clusters = computeClusters(text);
+        synchronized (sClusterCache) {
+            sClusterCache.put(text, clusters);
+        }
+        return clusters;
+    }
+
+    private static List<String> computeClusters(String text) {
         List<String> clusters = new ArrayList<>();
         BreakIterator bi = BreakIterator.getCharacterInstance(Locale.ROOT);
         bi.setText(text);
