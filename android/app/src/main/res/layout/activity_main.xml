@@ -44,7 +44,8 @@
             android:layout_marginEnd="@dimen/spacing_lg"
             android:layout_marginBottom="@dimen/spacing_md"
             android:orientation="vertical"
-            android:visibility="gone">
+            android:visibility="gone"
+            style="@style/Widget.NotebookPaper.EditorCard">
 
             <TextView
                 android:layout_width="match_parent"
@@ -89,6 +90,7 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:layout_marginEnd="@dimen/spacing_sm"
+            style="@style/Widget.NotebookPaper.Button"
             android:text="@string/action_save" />
 
         <Button
@@ -96,6 +98,7 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            style="@style/Widget.NotebookPaper.Button.Outlined"
             android:text="@string/action_share" />
 
     </LinearLayout>
