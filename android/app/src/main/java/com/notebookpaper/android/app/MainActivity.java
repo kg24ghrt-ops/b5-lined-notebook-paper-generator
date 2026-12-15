@@ -350,6 +350,20 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private Bitmap generateWorkingPaper(List<NotebookPaperGenerator.TypedLine> lines,
+            int cursorLineIndex, int cursorOffsetClusters) {
+        int w = widthPxForDpi(WORKING_DPI);
+        int h = heightPxForDpi(WORKING_DPI);
+        int topMarginPx = Math.round(NotebookPaperGenerator.TOP_MARGIN_MM
+                * (h / NotebookPaperGenerator.B5_HEIGHT_MM));
+        int lineSpacingPx = Math.round(NotebookPaperGenerator.LINE_SPACING_MM
+                * (h / NotebookPaperGenerator.B5_HEIGHT_MM));
+        float sx = w / (float) NotebookPaperGenerator.B5_WIDTH_MM;
+        float sy = h / (float) NotebookPaperGenerator.B5_HEIGHT_MM;
+        return generateWorkingPaper(lines, cursorLineIndex, cursorOffsetClusters,
+                topMarginPx, lineSpacingPx, sx, sy);
+    }
+
+    private Bitmap generateWorkingPaper(List<NotebookPaperGenerator.TypedLine> lines,
             int cursorLineIndex, int cursorOffsetClusters,
             int topMarginPx, int lineSpacingPx, float sx, float sy) {
         int w = widthPxForDpi(WORKING_DPI);
