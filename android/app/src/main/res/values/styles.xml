@@ -15,6 +15,11 @@
         <item name="android:windowBackground">@color/color_background</item>
     </style>
 
+    <!-- Base Widget style. AppCompat's Widget.AppCompat.* styles use
+         parent="Widget" (bare); AAPT2 resolves bare parents to the app
+         package, so we must provide style/Widget or resource linking fails. -->
+    <style name="Widget" />
+
     <!-- Self-contained button styles. Do NOT extend Widget.AppCompat.*:
          AppCompat's Widget styles use parent="Widget" (bare), which AAPT2
          resolves to the app package and fails at :app:processDebugResources. -->
