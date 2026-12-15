@@ -346,7 +346,7 @@ public final class NotebookPaperGenerator {
                                         int cursorOffsetClusters) {
         if (typedLines == null || typedLines.isEmpty()) return;
         drawTypedLines(canvas, paint, context, w, h, topMarginPx, lineSpacingPx, sx, sy, typedLines,
-                cursorLineIndex, cursorOffsetClusters);
+                cursorLineIndex, 0, cursorOffsetClusters);
     }
 
     /**
@@ -365,7 +365,7 @@ public final class NotebookPaperGenerator {
 
         if (typedLines != null && !typedLines.isEmpty()) {
             drawTypedLines(canvas, paint, context, widthPx, heightPx, topMarginPx, lineSpacingPx, sx, sy, typedLines,
-                    -1, -1);
+                    -1, 0, -1);
         }
 
         return bitmap;
