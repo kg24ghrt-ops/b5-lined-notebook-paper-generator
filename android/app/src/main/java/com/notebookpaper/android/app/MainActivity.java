@@ -340,10 +340,12 @@ public class MainActivity extends AppCompatActivity {
             // Text-only render (no cursor highlight)
             Bitmap textBitmap = generateWorkingPaper(lines, -1, -1, topMarginPx, lineSpacingPx, sx, sy);
             // Cursor render (highlight + cursor drawn by shared layout)
-            Bitmap cursorRender = null;
+            final Bitmap cursorRender;
             if (cursorLineIndex >= 0) {
                 cursorRender = generateWorkingPaper(lines, cursorLineIndex, cursorOffsetClusters,
                         topMarginPx, lineSpacingPx, sx, sy);
+            } else {
+                cursorRender = null;
             }
             mMain.post(() -> applyRender(textBitmap, cursorRender));
         });
