@@ -93,6 +93,7 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:layout_marginEnd="@dimen/spacing_sm"
+            style="@style/Widget.NotebookPaper.Button"
             android:text="@string/action_save" />
 
         <Button
