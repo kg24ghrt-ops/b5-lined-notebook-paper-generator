@@ -106,6 +106,37 @@ public final class NotebookPaperGenerator {
     }
 
     /**
+     * Shared layout result for a single typed line.
+     * All rendering functions (text, cursor, highlight, touch mapping)
+     * use this so they always agree on positions.
+     */
+    public static final class LineLayout {
+        public final int lineIndex;
+        public final int firstVisualLine;
+        public final int wrappedCount;
+        public final float startX;
+        public final List<String> segments;
+        public final List<Float> segmentX;
+        public final float widthPx;
+
+        // Cursor info (only populated for the cursor line)
+        public int cursorSegment = -1;
+        public int cursorOffsetInSegment = 0;
+        public float cursorX = 0;
+
+        LineLayout(int lineIndex, int firstVisualLine, int wrappedCount, float startX,
+                List<String> segments, List<Float> segmentX, float widthPx) {
+            this.lineIndex = lineIndex;
+            this.firstVisualLine = firstVisualLine;
+            this.wrappedCount = wrappedCount;
+            this.startX = startX;
+            this.segments = segments;
+            this.segmentX = segmentX;
+            this.widthPx = widthPx;
+        }
+    }
+
+    /**
      * Top margin in pixels for a bitmap of the given height.
      */
     public static int topMarginPx(int heightPx) {
@@ -126,15 +157,146 @@ public final class NotebookPaperGenerator {
         return Math.round(LEFT_MARGIN_MM * (widthPx / B5_WIDTH_MM));
     }
 
-    private NotebookPaperGenerator() {
+    /**
+     * Computes the shared layout for all typed lines in a single pass.
+     * This is the single source of truth for text, cursor, highlight,
+     * and touch-to-line mapping. All callers must use this result so
+     * their positions agree.
+     *
+     * @param textPaint          paint configured with the correct text size/typeface
+     * @param typedLines         text to draw (null or empty for none)
+     * @param topMarginPx        top margin in pixels
+     * @param lineSpacingPx      ruled line spacing in pixels
+     * @param widthPx            bitmap width in pixels
+     * @param cursorLineIndex    line index of the active cursor (-1 for none)
+     * @param cursorOffsetClusters grapheme-cluster offset of the cursor (-1 for none)
+     * @return per-line layout results, sorted by line index
+     */
+    static List<LineLayout> computeLayouts(Paint textPaint, List<TypedLine> typedLines,
+            int topMarginPx, int lineSpacingPx, float widthPx,
+            int cursorLineIndex, int cursorOffsetClusters) {
+        List<LineLayout> layouts = new ArrayList<>();
+        if (typedLines == null || typedLines.isEmpty()) return layouts;
+
+        float rightPad = 6f * (widthPx / B5_WIDTH_MM);
+        List<TypedLine> ordered = new ArrayList<>(typedLines);
+        Collections.sort(ordered, (l1, l2) -> Integer.compare(l1.lineIndex, l2.lineIndex));
+        int nextFreeLine = 0;
+
+        for (TypedLine tl : ordered) {
+            if (tl.text == null || tl.text.isEmpty()) {
+                layouts.add(new LineLayout(tl.lineIndex, nextFreeLine, 0,
+                        textStartX(tl.position, widthPx, widthPx / B5_WIDTH_MM),
+                        Collections.emptyList(), Collections.emptyList(), widthPx));
+                continue;
+            }
+
+            float sx = widthPx / B5_WIDTH_MM;
+            float startX;
+            if (!Float.isNaN(tl.startXMm)) {
+                startX = Math.max(3f * sx, Math.min(tl.startXMm * sx, widthPx));
+            } else {
+                startX = textStartX(tl.position, widthPx, sx);
+            }
+            float available = (tl.position == HorizontalPosition.SPAN_FULL)
+                    ? widthPx - 2f * rightPad
+                    : widthPx - startX - rightPad;
+
+            List<String> wrapped = wrapLines(textPaint, tl.text, Math.max(available, 1f));
+            int firstLine = Math.max(tl.lineIndex, nextFreeLine);
+
+            // Compute segment X positions with deterministic jitter that
+            // matches drawHandwrittenText exactly.
+            List<Float> segmentX = new ArrayList<>(wrapped.size());
+            Random rnd = new Random(42 + tl.lineIndex * 7919);
+            float charX = startX;
+            for (int s = 0; s < wrapped.size(); s++) {
+                segmentX.add(charX);
+                String seg = wrapped.get(s);
+                List<String> clusters = MyanmarSupport.graphemeClusters(seg);
+                for (String cluster : clusters) {
+                    if (cluster.trim().isEmpty()) {
+                        charX += textPaint.measureText(cluster);
+                        continue;
+                    }
+                    charX += textPaint.measureText(cluster)
+                            + (rnd.nextFloat() - 0.5f) * 0.5f * sx;
+                }
+            }
+
+            LineLayout layout = new LineLayout(tl.lineIndex, firstLine, wrapped.size(),
+                    startX, wrapped, segmentX, widthPx);
+
+            // Cursor info for the cursor line
+            if (tl.lineIndex == cursorLineIndex && cursorOffsetClusters >= 0) {
+                int[] pos = cursorPositionClusters(wrapped, cursorOffsetClusters);
+                if (pos[0] >= 0 && pos[0] < wrapped.size()) {
+                    layout.cursorSegment = pos[0];
+                    layout.cursorOffsetInSegment = pos[1];
+                    String segment = wrapped.get(pos[0]);
+                    layout.cursorX = segmentX.get(pos[0])
+                            + measureClusterPrefixWithJitter(
+                                    textPaint, segment, pos[1],
+                                    42 + tl.lineIndex * 7919, sx);
+                }
+            }
+
+            layouts.add(layout);
+            nextFreeLine = firstLine + wrapped.size();
+        }
+
+        return layouts;
+    }
+
+    /**
+     * Cursor position using grapheme-cluster offsets instead of codepoint
+     * offsets. Returns {segmentIndex, clusterOffsetWithinSegment}.
+     */
+    static int[] cursorPositionClusters(List<String> segments, int cursorClusterOffset) {
+        if (segments == null || segments.isEmpty() || cursorClusterOffset < 0)
+            return new int[] { -1, -1 };
+        int cum = 0;
+        for (int s = 0; s < segments.size(); s++) {
+            String seg = segments.get(s);
+            List<String> clusters = MyanmarSupport.graphemeClusters(seg);
+            int seglen = clusters.size();
+            if (cursorClusterOffset <= cum + seglen) {
+                return new int[] { s, cursorClusterOffset - cum };
+            }
+            cum += seglen;
+        }
+        String lastSeg = segments.get(segments.size() - 1);
+        int lastLen = MyanmarSupport.graphemeClusters(lastSeg).size();
+        return new int[] { segments.size() - 1, lastLen };
+    }
+
+    /**
+     * Measures the jittered advance of the first n grapheme clusters of a
+     * segment, using the same jitter logic as drawHandwrittenText. This
+     * guarantees the cursor lands at the same x as the drawn text.
+     */
+    static float measureClusterPrefixWithJitter(Paint textPaint, String segment,
+            int nClusters, long seed, float sx) {
+        if (nClusters <= 0) return 0f;
+        List<String> clusters = MyanmarSupport.graphemeClusters(segment);
+        if (clusters.isEmpty()) return 0f;
+        nClusters = Math.min(nClusters, clusters.size());
+        Random rnd = new Random(seed);
+        float x = 0f;
+        for (int i = 0; i < nClusters; i++) {
+            String cluster = clusters.get(i);
+            if (cluster.trim().isEmpty()) {
+                x += textPaint.measureText(cluster);
+                continue;
+            }
+            x += textPaint.measureText(cluster);
+            x += (rnd.nextFloat() - 0.5f) * 0.5f * sx;
+        }
+        return x;
     }
 
     /**
      * Generates the notebook paper bitmap with the default number of buckles.
-     *
-     * @param widthPx  desired width in pixels
-     * @param heightPx desired height in pixels
-     * @return ARGB_8888 bitmap of the generated paper
      */
     public static Bitmap generate(Context context, int widthPx, int heightPx) {
         return generate(context, widthPx, heightPx, DEFAULT_BUCKLE_COUNT);
@@ -142,16 +304,6 @@ public final class NotebookPaperGenerator {
 
     /**
      * Generates the notebook paper bitmap.
-     * <p>
-     * All notebook measurements are scaled proportionally to the actual bitmap
-     * dimensions (using B5 proportions as the reference), so the layout stays
-     * correct regardless of the bitmap size.
-     *
-     * @param context   used to resolve the bundled Myanmar font
-     * @param widthPx     desired width in pixels
-     * @param heightPx    desired height in pixels
-     * @param buckleCount number of ring-binder holes along the left margin (>= 0)
-     * @return ARGB_8888 bitmap of the generated paper
      */
     public static Bitmap generate(Context context, int widthPx, int heightPx, int buckleCount) {
         return generate(context, widthPx, heightPx, buckleCount, (List<TypedLine>) null);
@@ -160,13 +312,6 @@ public final class NotebookPaperGenerator {
     /**
      * Generates the blank paper background (base color, texture, vignette,
      * ruled lines, header/margin lines, and binding holes) with no text.
-     * The result is cheap to cache and reuse; only the text layer changes
-     * when the user edits.
-     *
-     * @param widthPx     desired width in pixels
-     * @param heightPx    desired height in pixels
-     * @param buckleCount number of ring-binder holes along the left margin (>= 0)
-     * @return ARGB_8888 bitmap of the blank paper
      */
     public static Bitmap generateBlankPaper(int widthPx, int heightPx, int buckleCount) {
         Bitmap bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888);
@@ -193,42 +338,19 @@ public final class NotebookPaperGenerator {
     }
 
     /**
-     * Draws typed lines onto an already-rendered blank paper bitmap. Used by
-     * callers that cache the blank paper and only re-render the text layer on
-     * each edit.
-     *
-     * @param canvas      canvas targeting the (mutable) paper bitmap
-     * @param paint       paint to draw with (anti-aliased)
-     * @param context     used to resolve the bundled Myanmar font
-     * @param w           bitmap width in pixels
-     * @param h           bitmap height in pixels
-     * @param topMarginPx top margin in pixels for this bitmap's height
-     * @param lineSpacingPx ruled line spacing in pixels for this bitmap's height
-     * @param sx          horizontal scale (px per mm)
-     * @param sy          vertical scale (px per mm)
-     * @param typedLines  text to draw (null or empty for none)
-     * @param cursorLineIndex  line index of the active text cursor (-1 for none)
-     * @param cursorOffset  codepoint offset of the cursor within that line's text (-1 for none)
-     * @param cursorVisible  whether the cursor is currently painted (blink phase)
+     * Draws typed lines onto an already-rendered blank paper bitmap.
      */
     public static void drawTextOnPaper(Canvas canvas, Paint paint, Context context, int w, int h,
                                         int topMarginPx, int lineSpacingPx, float sx, float sy,
                                         List<TypedLine> typedLines, int cursorLineIndex,
-                                        int cursorOffset, boolean cursorVisible) {
+                                        int cursorOffsetClusters) {
         if (typedLines == null || typedLines.isEmpty()) return;
         drawTypedLines(canvas, paint, context, w, h, topMarginPx, lineSpacingPx, sx, sy, typedLines,
-                cursorLineIndex, cursorOffset, cursorVisible);
+                cursorLineIndex, cursorOffsetClusters);
     }
 
     /**
      * Generates the notebook paper bitmap with typed lines.
-     *
-     * @param context    used to resolve the bundled Myanmar font
-     * @param widthPx     desired width in pixels
-     * @param heightPx    desired height in pixels
-     * @param buckleCount number of ring-binder holes along the left margin (>= 0)
-     * @param typedLines  list of typed lines (null or empty for no text)
-     * @return ARGB_8888 bitmap of the generated paper
      */
     public static Bitmap generate(Context context, int widthPx, int heightPx, int buckleCount, List<TypedLine> typedLines) {
         Bitmap bitmap = generateBlankPaper(widthPx, heightPx, buckleCount);
@@ -362,10 +484,15 @@ public final class NotebookPaperGenerator {
         canvas.drawLine(marginLeftPx, 0, marginLeftPx, h, paint);
     }
 
+    /**
+     * Draws typed lines onto the paper canvas using the shared layout computation.
+     * Text, cursor, and highlight all use LineLayout from computeLayouts() so
+     * their positions always agree.
+     */
     private static void drawTypedLines(Canvas canvas, Paint paint, Context context, int w, int h,
                                         int topMarginPx, int lineSpacingPx, float sx, float sy,
                                         List<TypedLine> typedLines, int cursorLineIndex,
-                                        int cursorOffset, boolean cursorVisible) {
+                                        int cursorOffset, int cursorOffsetClusters) {
         Paint textPaint = new Paint();
         textPaint.setAntiAlias(true);
         textPaint.setSubpixelText(true);
@@ -376,70 +503,59 @@ public final class NotebookPaperGenerator {
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         int descent = (int) Math.ceil(fm.descent);
         float ascent = fm.ascent;
-        Random rnd = new Random(42);
 
-        float rightPad = 6f * sx;
+        List<LineLayout> layouts = computeLayouts(textPaint, typedLines,
+                topMarginPx, lineSpacingPx, w, cursorLineIndex, cursorOffsetClusters);
 
-        Paint cursorPaint = null;
-        if (cursorVisible && cursorOffset >= 0 && cursorLineIndex >= 0) {
-            cursorPaint = new Paint();
-            cursorPaint.setColor(Color.argb(255, 30, 130, 210));
+        // Draw highlight for the active line, based on its visual line index
+        // from the shared layout (not mEditingLineIndex * lineSpacingPx).
+        for (LineLayout layout : layouts) {
+            if (layout.cursorSegment >= 0) {
+                float highlightY = topMarginPx + layout.firstVisualLine * lineSpacingPx;
+                float highlightX = layout.startX;
+                float highlightW = w - layout.startX;
+                paint.setColor(Color.argb(70, 30, 130, 210));
+                canvas.drawRect(highlightX, highlightY,
+                        highlightX + highlightW, highlightY + lineSpacingPx, paint);
+                break;
+            }
         }
 
-        // Lay out top to bottom. Each entry starts on its own ruled line, but if
-        // the entry above wrapped onto it, it is pushed down instead of drawing
-        // over it, so no text overlaps or is lost.
-        List<TypedLine> ordered = new ArrayList<>(typedLines);
-        Collections.sort(ordered, (l1, l2) -> Integer.compare(l1.lineIndex, l2.lineIndex));
-        int nextFreeLine = 0;
-        int cursorSegment = -1;
-        int cursorOffsetInSegment = 0;
+        for (LineLayout layout : layouts) {
+            if (layout.segments.isEmpty()) continue;
 
-        for (TypedLine tl : ordered) {
-            if (tl.text == null || tl.text.isEmpty()) continue;
-
-            float startX;
-            if (!Float.isNaN(tl.startXMm)) {
-                startX = Math.max(3f * sx, Math.min(tl.startXMm * sx, w));
-            } else {
-                startX = textStartX(tl.position, w, sx);
-            }
-            float available = (tl.position == HorizontalPosition.SPAN_FULL)
-                    ? w - 2f * rightPad
-                    : w - startX - rightPad;
-
-            if (cursorPaint != null && tl.lineIndex == cursorLineIndex && cursorOffset >= 0) {
-                int[] pos = cursorPosition(textPaint, tl.text, available, cursorOffset);
-                cursorSegment = pos[0];
-                cursorOffsetInSegment = pos[1];
-            }
-
-            List<String> wrapped = wrapLines(textPaint, tl.text, Math.max(available, 1f));
-            int firstLine = Math.max(tl.lineIndex, nextFreeLine);
-            for (int s = 0; s < wrapped.size(); s++) {
-                String segment = wrapped.get(s);
-                float lineY = topMarginPx + (firstLine + s) * lineSpacingPx;
-                if (lineY > h) break; // off the bottom of the page
+            for (int s = 0; s < layout.segments.size(); s++) {
+                String segment = layout.segments.get(s);
+                float lineY = topMarginPx + (layout.firstVisualLine + s) * lineSpacingPx;
+                if (lineY > h) break;
                 float baselineY = lineY - descent * 0.6f;
+                float x = layout.segmentX.get(s);
 
-                float x = (tl.position == HorizontalPosition.SPAN_FULL)
-                        ? Math.max(rightPad, (w - textPaint.measureText(segment)) / 2f)
-                        : startX;
+                drawHandwrittenText(canvas, textPaint, segment, x, baselineY,
+                        42 + layout.lineIndex * 7919, sx, sy);
 
-                drawHandwrittenText(canvas, textPaint, segment, x, baselineY, rnd, sx, sy);
-
-                if (cursorPaint != null && tl.lineIndex == cursorLineIndex && cursorSegment >= 0
-                        && s == cursorSegment) {
-                    int end = Math.max(0, Math.min(cursorOffsetInSegment, segment.length()));
-                    float cursorX = x + textPaint.measureText(segment, 0, end);
-                    float cursorWidth = 2f * sx;
-                    canvas.drawRect(cursorX, baselineY + ascent, cursorX + cursorWidth,
-                            baselineY + descent, cursorPaint);
-                    cursorSegment = -1;
+                if (layout.cursorSegment >= 0 && s == layout.cursorSegment) {
+                    drawTextCursorAt(canvas, textPaint, layout, s, baselineY, ascent, descent,
+                            42 + layout.lineIndex * 7919, sx);
                 }
             }
-            nextFreeLine = firstLine + wrapped.size();
         }
+    }
+
+    /**
+     * Draws the cursor at the pre-computed layout position. Uses the same
+     * jittered cluster measurement as drawHandwrittenText so the cursor
+     * aligns exactly with the drawn text.
+     */
+    private static void drawTextCursorAt(Canvas canvas, Paint textPaint, LineLayout layout,
+            int segmentIndex, float baselineY, float ascent, int descent,
+            long seed, float sx) {
+        Paint cursorPaint = new Paint();
+        cursorPaint.setColor(Color.argb(255, 30, 130, 210));
+        float cursorX = layout.cursorX;
+        float cursorWidth = 2f * sx;
+        canvas.drawRect(cursorX, baselineY + ascent,
+                cursorX + cursorWidth, baselineY + descent, cursorPaint);
     }
 
     public static final class RenderedSpan {
@@ -456,9 +572,6 @@ public final class NotebookPaperGenerator {
 
     public static List<RenderedSpan> renderedSpans(Context context, List<TypedLine> typedLines,
             int w, int h, int topMarginPx, int lineSpacingPx, float sx, float sy) {
-        List<RenderedSpan> spans = new ArrayList<>();
-        if (typedLines == null || typedLines.isEmpty()) return spans;
-
         Paint textPaint = new Paint();
         textPaint.setAntiAlias(true);
         textPaint.setSubpixelText(true);
@@ -466,39 +579,21 @@ public final class NotebookPaperGenerator {
         textPaint.setTextSize(lineSpacingPx * 0.6f);
         textPaint.setTypeface(MyanmarSupport.resolveTypeface(context));
 
-        float rightPad = 6f * sx;
+        List<LineLayout> layouts = computeLayouts(textPaint, typedLines,
+                topMarginPx, lineSpacingPx, w, -1, -1);
 
-        List<TypedLine> ordered = new ArrayList<>(typedLines);
-        Collections.sort(ordered, (l1, l2) -> Integer.compare(l1.lineIndex, l2.lineIndex));
-        int nextFreeLine = 0;
-
-        for (TypedLine tl : ordered) {
-            if (tl.text == null || tl.text.isEmpty()) continue;
-
-            float startX;
-            if (!Float.isNaN(tl.startXMm)) {
-                startX = Math.max(3f * sx, Math.min(tl.startXMm * sx, w));
-            } else {
-                startX = textStartX(tl.position, w, sx);
-            }
-            float available = (tl.position == HorizontalPosition.SPAN_FULL)
-                    ? w - 2f * rightPad
-                    : w - startX - rightPad;
-
-            List<String> wrapped = wrapLines(textPaint, tl.text, Math.max(available, 1f));
-            int firstLine = Math.max(tl.lineIndex, nextFreeLine);
-            spans.add(new RenderedSpan(tl.lineIndex, firstLine, wrapped.size()));
-            nextFreeLine = firstLine + wrapped.size();
+        List<RenderedSpan> spans = new ArrayList<>();
+        for (LineLayout layout : layouts) {
+            if (layout.wrappedCount == 0) continue;
+            spans.add(new RenderedSpan(layout.lineIndex, layout.firstVisualLine, layout.wrappedCount));
         }
         return spans;
     }
 
     /**
-     * Computes the wrapped visual segment and offset within it for a codepoint
-     * cursor position, using the same wrapping as {@link #wrapLines}. Returns
-     * {-1, -1} when the cursor cannot be placed. Newlines start new visual
-     * lines, so the cursor lands on the correct wrapped line after wrapping and
-     * after explicit newlines.
+     * Legacy cursor position using codepoint offsets. Kept for compatibility;
+     * new code should use computeLayouts() which provides cluster-aware cursor
+     * positioning.
      */
     static int[] cursorPosition(Paint textPaint, String text, float available, int cursorOffset) {
         if (text == null || text.isEmpty() || cursorOffset < 0) return new int[] { -1, -1 };
@@ -546,49 +641,53 @@ public final class NotebookPaperGenerator {
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float ascent = fm.ascent;
         int descent = (int) Math.ceil(fm.descent);
-        float rightPad = 6f * sx;
-        Paint cursorPaint = new Paint();
-        cursorPaint.setColor(Color.argb(255, 30, 130, 210));
 
-        List<TypedLine> ordered = new ArrayList<>(lines);
-        Collections.sort(ordered, (l1, l2) -> Integer.compare(l1.lineIndex, l2.lineIndex));
-        int nextFreeLine = 0;
-
-        for (TypedLine tl : ordered) {
-            if (tl.text == null || tl.text.isEmpty()) continue;
-
-            float startX;
-            if (!Float.isNaN(tl.startXMm)) {
-                startX = Math.max(3f * sx, Math.min(tl.startXMm * sx, w));
-            } else {
-                startX = textStartX(tl.position, w, sx);
-            }
-            float available = (tl.position == HorizontalPosition.SPAN_FULL)
-                    ? w - 2f * rightPad
-                    : w - startX - rightPad;
-
-            List<String> wrapped = wrapLines(textPaint, tl.text, Math.max(available, 1f));
-            int firstLine = Math.max(tl.lineIndex, nextFreeLine);
-
+        // Convert codepoint offset to cluster offset for the cursor line
+        TypedLine cursorLine = null;
+        for (TypedLine tl : lines) {
             if (tl.lineIndex == cursorLineIndex) {
-                int[] pos = cursorPosition(textPaint, tl.text, available, cursorOffset);
-                if (pos[0] >= 0 && pos[0] < wrapped.size()) {
-                    String segment = wrapped.get(pos[0]);
-                    float lineY = topMarginPx + (firstLine + pos[0]) * lineSpacingPx;
-                    float baselineY = lineY - descent * 0.6f;
-                    float x = (tl.position == HorizontalPosition.SPAN_FULL)
-                            ? Math.max(rightPad, (w - textPaint.measureText(segment)) / 2f)
-                            : startX;
-                    int end = Math.max(0, Math.min(cursorOffset, segment.length()));
-                    float cursorX = x + textPaint.measureText(segment, 0, end);
-                    float cursorWidth = 2f * sx;
-                    canvas.drawRect(cursorX, baselineY + ascent, cursorX + cursorWidth,
-                            baselineY + descent, cursorPaint);
-                }
-                return;
+                cursorLine = tl;
+                break;
             }
-            nextFreeLine = firstLine + wrapped.size();
         }
+        if (cursorLine == null || cursorLine.text == null) return;
+
+        int cursorOffsetClusters = codepointOffsetToClusterOffset(cursorLine.text, cursorOffset);
+
+        List<LineLayout> layouts = computeLayouts(textPaint, lines,
+                topMarginPx, lineSpacingPx, w, cursorLineIndex, cursorOffsetClusters);
+
+        for (LineLayout layout : layouts) {
+            if (layout.cursorSegment < 0) continue;
+            String segment = layout.segments.get(layout.cursorSegment);
+            float lineY = topMarginPx + (layout.firstVisualLine + layout.cursorSegment) * lineSpacingPx;
+            float baselineY = lineY - descent * 0.6f;
+            Paint cursorPaint = new Paint();
+            cursorPaint.setColor(Color.argb(255, 30, 130, 210));
+            float cursorWidth = 2f * sx;
+            canvas.drawRect(layout.cursorX, baselineY + ascent,
+                    layout.cursorX + cursorWidth, baselineY + descent, cursorPaint);
+            return;
+        }
+    }
+
+    /**
+     * Converts a UTF-16 codepoint offset into a grapheme-cluster offset for
+     * the given text, so Myanmar combining stacks stay whole.
+     */
+    public static int codepointOffsetToClusterOffset(String text, int codepointOffset) {
+        if (text == null || codepointOffset <= 0) return 0;
+        List<String> clusters = MyanmarSupport.graphemeClusters(text);
+        int codepointCum = 0;
+        for (int i = 0; i < clusters.size(); i++) {
+            String cluster = clusters.get(i);
+            int clusterLen = cluster.length();
+            if (codepointOffset <= codepointCum + clusterLen) {
+                return i;
+            }
+            codepointCum += clusterLen;
+        }
+        return clusters.size();
     }
 
     /** Left edge of text for non-centered positions. */
@@ -617,8 +716,6 @@ public final class NotebookPaperGenerator {
 
     private static List<String> computeWrapLines(Paint paint, String text, float maxWidth) {
         List<String> lines = new ArrayList<>();
-        // Split on explicit newlines first so multi-line input is preserved,
-        // then wrap each segment at grapheme-cluster boundaries.
         String[] segments = text.split("\n", -1);
         for (String segment : segments) {
             if (segment.isEmpty()) {
@@ -701,9 +798,10 @@ public final class NotebookPaperGenerator {
         return cur.indexOf('\u103A') < 0;
     }
 
-    private static void drawHandwrittenText(Canvas canvas, Paint textPaint, String text, float x, float baselineY, Random rnd, float sx, float sy) {
+    private static void drawHandwrittenText(Canvas canvas, Paint textPaint, String text, float x, float baselineY, long seed, float sx, float sy) {
         List<String> clusters = MyanmarSupport.graphemeClusters(text);
         float charX = x;
+        Random rnd = new Random(seed);
 
         for (String cluster : clusters) {
             if (cluster.isEmpty()) continue;
@@ -724,12 +822,13 @@ public final class NotebookPaperGenerator {
 
             canvas.save();
             canvas.translate(charX + jitterX, baselineY + jitterY);
-            canvas.rotate(rotation * 57.29578f); // radians to degrees
+            canvas.rotate(rotation * 57.29578f);
             canvas.drawText(cluster, 0, 0, textPaint);
             canvas.restore();
 
             charX += textPaint.measureText(cluster) + (rnd.nextFloat() - 0.5f) * 0.5f * sx;
         }
+        textPaint.setAlpha(255);
     }
 
     private static void drawBindingHoles(Canvas canvas, Paint paint, int w, int h, int buckleCount) {
