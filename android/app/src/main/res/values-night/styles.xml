@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.NotebookPaper" parent="Theme.AppCompat.NoActionBar">
+    <style name="Theme.NotebookPaper" parent="android:Theme.DeviceDefault.NoActionBar">
         <item name="colorPrimary">@color/color_primary</item>
         <item name="colorPrimaryDark">@color/color_primary</item>
         <item name="colorAccent">@color/color_accent</item>
